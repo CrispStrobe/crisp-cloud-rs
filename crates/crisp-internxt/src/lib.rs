@@ -3360,12 +3360,23 @@ impl InternxtNativeClient {
         kind: &str,
         destination_folder_uuid: &str,
     ) -> Result<()> {
+        self.move_into_folder_once(uuid, kind, destination_folder_uuid)
+    }
+
+    /// Move a previously resolved UUID into a known folder without resolving
+    /// either path. Send the metadata request once and reconcile on failure.
+    pub fn move_into_folder_once(
+        &self,
+        uuid: &str,
+        kind: &str,
+        destination_folder_uuid: &str,
+    ) -> Result<()> {
         anyhow::ensure!(
             !uuid.is_empty()
                 && !matches!(uuid, "." | "..")
                 && !destination_folder_uuid.is_empty()
                 && matches!(kind, "files" | "folders"),
-            "invalid one-shot restore identity"
+            "invalid one-shot move identity"
         );
         let mut url = reqwest::Url::parse(&format!("{}/", self.base_url))?;
         url.path_segments_mut()

@@ -17,12 +17,18 @@ path = "src/lib.rs"
 [[bin]]
 name = "crisp-internxt"
 path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:clap"]
+socks = ["reqwest/socks"]
 
 [dependencies]
 aes = "0.8"
 anyhow = "1.0.102"
 cbc = "0.1"
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive"], optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 filetime = "0.2"
 cipher = "0.4"

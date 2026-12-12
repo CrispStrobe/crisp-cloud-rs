@@ -3340,6 +3340,18 @@ impl InternxtNativeClient {
         self.receipt_mutation_once(reqwest::Method::POST, &url, body, uuid)
     }
 
+    /// Permanently delete exactly this trashed object with one HTTP send.
+    /// On any failure, reconcile the trash state before trying again.
+    pub fn permanently_delete_once(&self, uuid: &str, kind: &str) -> Result<()> {
+        anyhow::ensure!(
+            !uuid.is_empty() && !matches!(uuid, "." | "..") && matches!(kind, "file" | "folder"),
+            "invalid one-shot purge identity"
+        );
+        let url = format!("{}/storage/trash", self.base_url);
+        let body = serde_json::to_vec(&serde_json::json!({"items":[{"uuid":uuid,"type":kind}]}))?;
+        self.receipt_mutation_once(reqwest::Method::DELETE, &url, body, uuid)
+    }
+
     /// Restore exactly this object into a recorded folder with one send.
     /// Failures must be reconciled by identity, never automatically replayed.
     pub fn restore_from_trash_once(

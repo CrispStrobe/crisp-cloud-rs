@@ -14,6 +14,7 @@ use std::{
 #[derive(Clone, Copy, Debug)]
 enum Mutation {
     Trash,
+    Purge,
     Restore,
     TrashFolder,
     RestoreFolder,
@@ -159,6 +160,7 @@ fn fixture(
             .unwrap();
     let result = match mutation {
         Mutation::Trash => client.trash_once("object-id", "file"),
+        Mutation::Purge => client.permanently_delete_once("object-id", "file"),
         Mutation::Restore => {
             client.restore_from_trash_once("object-id", "files", "recorded-folder")
         }
@@ -549,5 +551,27 @@ fn creation_overlay_and_listing_cache_are_invalidated_on_every_receipt_outcome()
 fn hidden_overlay_and_listing_cache_are_invalidated_on_every_receipt_outcome() {
     for outcome in [Some(200), Some(502), None] {
         overlay_fixture(false, outcome);
+    }
+}
+
+#[test]
+fn purge_sends_one_delete_for_success_and_uncertain_responses() {
+    for status in [Some(200), Some(401), Some(500), None] {
+        let (result, requests) = fixture(
+            Mutation::Purge,
+            status,
+            Duration::ZERO,
+            Duration::from_secs(1),
+            false,
+        );
+        assert_eq!(result.is_ok(), status == Some(200));
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].starts_with("DELETE /storage/trash "));
+        let body: serde_json::Value =
+            serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"items":[{"uuid":"object-id","type":"file"}]})
+        );
     }
 }

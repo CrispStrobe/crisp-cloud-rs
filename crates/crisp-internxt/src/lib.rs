@@ -8,7 +8,7 @@
 
 use aes::Aes256;
 use anyhow::{anyhow, Context, Result};
-use cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit, StreamCipher};
+use cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit, StreamCipher};
 use ctr::Ctr128BE;
 use md5::{Digest as Md5Digest, Md5};
 use reqwest::blocking::{Client, Response};
@@ -32,6 +32,10 @@ pub const HTTP_USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CAR
 type Aes256Ctr = Ctr128BE<Aes256>;
 type Aes256CbcEnc = cbc::Encryptor<Aes256>;
 type Aes256CbcDec = cbc::Decryptor<Aes256>;
+
+fn file_ctr(key: &[u8; 32], iv: &[u8]) -> Aes256Ctr {
+    Aes256Ctr::new_from_slices(key, iv).expect("Internxt file CTR has a 16-byte IV")
+}
 
 const OPENSSL_MAGIC: &[u8; 8] = b"Salted__";
 const INTERNXT_APP_SECRET: &str = "6KYQBP847D4ATSFA";
@@ -199,7 +203,7 @@ pub fn encrypt_text(text: &[u8], secret: &str) -> Result<String> {
     let (key, iv) = evp_bytes_to_key(secret.as_bytes(), &salt);
     let mut ciphertext = vec![0u8; text.len() + 16];
     let encrypted = Aes256CbcEnc::new((&key).into(), (&iv).into())
-        .encrypt_padded_b2b_mut::<Pkcs7>(text, &mut ciphertext)
+        .encrypt_padded_b2b::<Pkcs7>(text, &mut ciphertext)
         .map_err(|_| anyhow!("Internxt AES-CBC encryption failed"))?;
     let mut envelope = Vec::with_capacity(16 + encrypted.len());
     envelope.extend_from_slice(OPENSSL_MAGIC);
@@ -220,7 +224,7 @@ pub fn decrypt_text(encoded: &str, secret: &str) -> Result<Vec<u8>> {
     let (key, iv) = evp_bytes_to_key(secret.as_bytes(), &salt);
     let mut plaintext = envelope[16..].to_vec();
     let decrypted = Aes256CbcDec::new((&key).into(), (&iv).into())
-        .decrypt_padded_mut::<Pkcs7>(&mut plaintext)
+        .decrypt_padded::<Pkcs7>(&mut plaintext)
         .map_err(|_| anyhow!("Internxt AES-CBC decryption failed"))?;
     Ok(decrypted.to_vec())
 }
@@ -320,7 +324,7 @@ pub fn file_key(mnemonic: &str, bucket_id: &[u8; 12], index: &[u8; 32]) -> [u8; 
 /// Encrypt or decrypt a complete file payload. AES-CTR is symmetric.
 pub fn crypt(data: &mut [u8], mnemonic: &str, bucket_id: &[u8; 12], index: &[u8; 32]) {
     let key = file_key(mnemonic, bucket_id, index);
-    let mut cipher = Aes256Ctr::new((&key).into(), (&index[..16]).into());
+    let mut cipher = file_ctr(&key, &index[..16]);
     cipher.apply_keystream(data);
 }
 
@@ -342,7 +346,7 @@ pub fn crypt_at(
     let counter = u128::from_be_bytes(index[..16].try_into().expect("16-byte IV"))
         .wrapping_add(u128::from(offset / 16));
     let iv = counter.to_be_bytes();
-    let mut cipher = Aes256Ctr::new((&key).into(), (&iv).into());
+    let mut cipher = file_ctr(&key, &iv);
     cipher.apply_keystream(data);
     Ok(())
 }
@@ -2671,7 +2675,7 @@ impl InternxtNativeClient {
             return Err(anyhow!("Internxt shard download returned {status}"));
         }
         let key = file_key(&session.mnemonic, &bucket, &index);
-        let mut cipher = Aes256Ctr::new((&key).into(), (&index[..16]).into());
+        let mut cipher = file_ctr(&key, &index[..16]);
         let mut buffer = vec![0u8; STREAM_BUFFER_SIZE];
         let mut total = 0u64;
         loop {
@@ -2776,7 +2780,7 @@ impl InternxtNativeClient {
         let mut output = File::create(&temporary)
             .with_context(|| format!("creating {}", temporary.display()))?;
         let key = file_key(&session.mnemonic, &bucket, &index);
-        let mut cipher = Aes256Ctr::new((&key).into(), (&index[..16]).into());
+        let mut cipher = file_ctr(&key, &index[..16]);
         let mut buffer = vec![0u8; STREAM_BUFFER_SIZE];
         let mut total = 0u64;
         loop {
@@ -3234,7 +3238,7 @@ impl InternxtNativeClient {
             let reader = EncryptReader {
                 reader: File::open(path)
                     .with_context(|| format!("opening upload file {}", path.display()))?,
-                cipher: Aes256Ctr::new((&key).into(), (&index[..16]).into()),
+                cipher: file_ctr(&key, &index[..16]),
                 remaining: file_size,
                 hash: Arc::clone(&hash),
             };
@@ -4957,7 +4961,7 @@ mod tests {
         let key = file_key(MNEMONIC, &BUCKET, &index);
         let mut reader = EncryptReader {
             reader: std::io::Cursor::new(plaintext.clone()),
-            cipher: Aes256Ctr::new((&key).into(), (&index[..16]).into()),
+            cipher: file_ctr(&key, &index[..16]),
             remaining: plaintext.len() as u64,
             hash: Arc::clone(&hash),
         };

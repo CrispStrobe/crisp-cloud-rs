@@ -64,6 +64,12 @@ Both CLIs are unofficial diagnostic tools. They read passwords from stdin or
 explicit credential arguments as documented by their sub-crate README files;
 session files contain sensitive bearer credentials and must be protected.
 
+For Linux NAS systems, open the **Build Internxt Linux binaries** workflow in
+GitHub Actions. The run provides static Internxt CLI archives for
+`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Download the
+artifact for the NAS architecture and use its SHA-256 file to verify the
+archive before unpacking it.
+
 ## Internxt highlights
 
 The Internxt client provides login and refresh, remote path resolution,

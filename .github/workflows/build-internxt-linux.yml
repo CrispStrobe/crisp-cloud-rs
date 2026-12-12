@@ -1,0 +1,84 @@
+name: Build Internxt Linux binaries
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '.github/workflows/build-internxt-linux.yml'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'LICENSE'
+      - 'crates/crisp-internxt/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: "10"
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            machine: Advanced Micro Devices X86-64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            machine: AArch64
+    env:
+      TARGET: ${{ matrix.target }}
+      ELF_MACHINE: ${{ matrix.machine }}
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+      AR_x86_64_unknown_linux_musl: ar
+      AR_aarch64_unknown_linux_musl: ar
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install native musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+      - name: Build Internxt CLI
+        run: cargo build --locked --release --target "$TARGET" -p crisp-internxt --bin crisp-internxt
+      - name: Check static linkage and smoke-test the CLI
+        run: |
+          binary="target/$TARGET/release/crisp-internxt"
+          export LC_ALL=C
+          readelf --file-header "$binary" | grep -Eq "Machine:[[:space:]]+$ELF_MACHINE$"
+          if readelf --program-headers "$binary" | grep -q INTERP ||
+             readelf --dynamic "$binary" | grep -q '(NEEDED)'; then
+            echo 'Unexpected dynamic dependencies in the NAS binary' >&2
+            exit 1
+          fi
+          "$binary" --version
+          "$binary" --help
+      - name: Package binary and checksum
+        run: |
+          archive="crisp-internxt-$TARGET.tar.gz"
+          mkdir -p package dist
+          install -m 755 "target/$TARGET/release/crisp-internxt" package/crisp-internxt
+          install -m 644 LICENSE package/LICENSE
+          tar -czf "dist/$archive" -C package crisp-internxt LICENSE
+          cd dist
+          sha256sum "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crisp-internxt-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error

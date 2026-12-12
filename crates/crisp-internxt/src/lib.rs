@@ -3389,21 +3389,31 @@ impl InternxtNativeClient {
         self.receipt_mutation_once(reqwest::Method::PATCH, url.as_str(), body, uuid)
     }
 
+    fn list_folder_pages(&self, folder_uuid: &str, kind: &str) -> Result<Vec<NativeItem>> {
+        let mut entries = Vec::new();
+        let mut offset = 0;
+        loop {
+            let page = self.list_page(folder_uuid, kind, offset)?;
+            let count = page.len();
+            entries.extend(page);
+            if count < 50 {
+                return Ok(entries);
+            }
+            offset += count;
+        }
+    }
+
     /// List all files and folders directly below [folder_uuid].
     pub fn list_folder(&self, folder_uuid: &str) -> Result<Vec<NativeItem>> {
-        let mut entries = Vec::new();
-        for kind in ["folders", "files"] {
-            let mut offset = 0;
-            loop {
-                let page = self.list_page(folder_uuid, kind, offset)?;
-                let count = page.len();
-                entries.extend(page);
-                if count < 50 {
-                    break;
-                }
-                offset += count;
-            }
-        }
+        let mut entries = std::thread::scope(|scope| {
+            let folders = scope.spawn(|| self.list_folder_pages(folder_uuid, "folders"));
+            let files = self.list_folder_pages(folder_uuid, "files");
+            let mut folders = folders
+                .join()
+                .map_err(|_| anyhow!("Internxt folder listing worker panicked"))??;
+            folders.extend(files?);
+            Ok::<_, anyhow::Error>(folders)
+        })?;
         if let Ok(mut recent) = self.recent_writes.lock() {
             entries = recent.apply(folder_uuid, entries, Instant::now());
         }

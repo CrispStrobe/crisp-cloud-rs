@@ -118,35 +118,86 @@ fn drive_and_auth_endpoints_are_exercised_against_http_harness() {
 }
 
 #[test]
+fn folder_and_file_streams_are_started_before_either_response() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let accept = || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        return stream;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            std::time::Instant::now() < deadline,
+                            "second listing was not sent"
+                        );
+                        thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("accepting a listing request: {error}"),
+                }
+            }
+        };
+        let mut first = accept();
+        let mut second = accept();
+        for stream in [&mut first, &mut second] {
+            let path = request_path(stream);
+            let body = if path.starts_with("/folders/content/root/folders") {
+                r#"{"result":[{"plainName":"Docs","uuid":"dir"}]}"#
+            } else {
+                assert!(path.starts_with("/folders/content/root/files"));
+                r#"{"result":[{"plainName":"Note","type":"txt","uuid":"file"}]}"#
+            };
+            response(stream, body);
+        }
+    });
+
+    let client = InternxtNativeClient::new(format!("http://{address}"), "token").unwrap();
+    let items = client.list_folder("root").unwrap();
+    assert_eq!(
+        items
+            .iter()
+            .map(|item| item.uuid.as_str())
+            .collect::<Vec<_>>(),
+        ["dir", "file"]
+    );
+    server.join().unwrap();
+}
+
+#[test]
 fn expired_bearer_token_refreshes_and_retries_once() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
-        for attempt in 0..4 {
+        for attempt in 0..5 {
             let (mut stream, _) = listener.accept().unwrap();
             let path = request_path(&mut stream);
             match attempt {
-                0 => {
-                    assert!(path.starts_with("/folders/content/root/folders"));
+                0 | 1 => {
+                    assert!(path.starts_with("/folders/content/root/"));
                     response_status(&mut stream, "401 Unauthorized", "unauthorized");
                 }
-                1 => {
+                2 => {
                     assert_eq!(path, "/users/refresh");
                     response(
                         &mut stream,
                         r#"{"token":"refreshed","newToken":"refreshed-new"}"#,
                     );
                 }
-                2 => {
-                    assert!(path.starts_with("/folders/content/root/folders"));
-                    response(
-                        &mut stream,
-                        r#"{"result":[{"plainName":"Recovered","uuid":"dir"}]}"#,
-                    );
-                }
                 _ => {
-                    assert!(path.starts_with("/folders/content/root/files"));
-                    response(&mut stream, r#"{"result":[]}"#);
+                    if path.starts_with("/folders/content/root/folders") {
+                        response(
+                            &mut stream,
+                            r#"{"result":[{"plainName":"Recovered","uuid":"dir"}]}"#,
+                        );
+                    } else {
+                        assert!(path.starts_with("/folders/content/root/files"));
+                        response(&mut stream, r#"{"result":[]}"#);
+                    }
                 }
             }
         }

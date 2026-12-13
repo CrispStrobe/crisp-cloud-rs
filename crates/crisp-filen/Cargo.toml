@@ -1,6 +1,6 @@
 [package]
 name = "crisp-filen"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Unofficial Filen Cloud Drive client library and CLI"
 license = "MPL-2.0"

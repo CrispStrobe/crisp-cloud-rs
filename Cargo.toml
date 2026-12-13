@@ -1,6 +1,6 @@
 [package]
 name = "crisp-cloud-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.85"
 description = "Unofficial Rust clients for encrypted Internxt and Filen cloud drives"
@@ -12,8 +12,8 @@ categories = ["api-bindings", "filesystem"]
 
 [dependencies]
 anyhow = "1"
-crisp-filen = { version = "0.1.0", path = "crates/crisp-filen" }
-crisp-internxt = { version = "0.1.0", path = "crates/crisp-internxt" }
+crisp-filen = { version = "0.1.1", path = "crates/crisp-filen" }
+crisp-internxt = { version = "0.1.1", path = "crates/crisp-internxt" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

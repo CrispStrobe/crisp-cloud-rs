@@ -687,7 +687,7 @@ checksum = "fd121741cf3eb82c08dd3023eb55bf2665e5f60ec20f89760cf836ae4562e6a0"
 
 [[package]]
 name = "crisp-cloud-rs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "crisp-filen",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "crisp-filen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "crisp-internxt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes 0.8.4",
  "anyhow",
